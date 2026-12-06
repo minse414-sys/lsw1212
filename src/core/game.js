@@ -3,6 +3,7 @@ import { createStation } from '../world/station.js'
 import { box } from '../world/models.js'
 import { createPlayer } from '../player/controller.js'
 import { createCrowd } from '../npc/crowd.js'
+import { newCrowdSeed } from '../npc/appearancePresets.js'
 import { createDialogue,evaluate } from '../dialogue/session.js'
 import { createDirector } from '../events/director.js'
 import { createSound } from '../audio/sound.js'
@@ -38,7 +39,8 @@ export function createGame(mount,root){
  sun.shadow.bias=-.00048;sun.shadow.normalBias=.033
  const emergency=new T.PointLight(0xff352e,0,13)
  emergency.position.set(-11,2.8,-6)
- scene.add(hemi,sun,emergency)
+ const conversationFill=new T.PointLight(0xffeedb,0,3)
+ scene.add(hemi,sun,emergency,conversationFill)
  const world=createStation(scene)
  const hand=new T.Group();camera.add(hand);hand.visible=false
  box(hand,.15,-.23,-.53,.15,.17,.41,0x263232)
@@ -145,7 +147,7 @@ export function createGame(mount,root){
     day.shift=2
     const leaving=crowd.npcs.filter(n=>n.group.visible&&!n.status&&!n.dispatch&&session?.state.npc!==n).slice(-2)
     for(const npc of leaving){npc.departed=true;npc.group.visible=false}
-    for(const npc of crowd.npcs.slice(-2))if(crowd.arrive(npc)){npc.departed=false;npc.activity='교대 근무'}
+    for(const npc of crowd.npcs.slice(-2))if(crowd.arrive(npc,player.snapshot())){npc.departed=false;npc.activity='교대 근무'}
     ui.toast('교대 근무','새 근무조 두 명이 도착했습니다.')
    },
    message,
@@ -167,10 +169,11 @@ export function createGame(mount,root){
   })
  }
  function resetWorld(){
-  for(const d of world.doors){d.open=true;d.angle=-Math.PI/2;d.pivot.rotation.y=d.angle}
+  for(const d of world.doors){d.open=true;d.angle=-Math.PI/2;d.updatePose()}
   world.truck.position.set(-12,0,day.marks.includes('dispatch')?-24:-8.5)
   alarmTime=0;truckTravel=0;rivalTime=0;handTime=0
-  crowd.reset(stages[p.stage].count,day.states,p.stage,day.shift)
+  if(!Number.isInteger(day.crowdSeed))day.crowdSeed=newCrowdSeed()
+  crowd.reset(stages[p.stage].count,day.states,p.stage,day.shift,day.crowdSeed,day.position)
   player.reset(day.position)
   registerEvents()
  }
@@ -481,10 +484,12 @@ export function createGame(mount,root){
  })
  window.addEventListener('keyup',e=>player.keys.delete(e.code))
  function frame(now){
-  const realDelta=Math.min(.25,(now-last)/1000)
-  const dt=Math.min(.05,(now-last)/1000)
+  const frameDelta=(now-last)/1000
+  const realDelta=Math.min(.25,frameDelta)
+  const dt=Math.min(.05,frameDelta)
   last=now;time+=dt
   const playing=view==='playing',talking=view==='dialogue',active=playing||talking
+  conversationFill.visible=!!(talking&&session)
   const cinematic=view==='menu'||parents.includes('menu')&&!day
   if(cinematic){
    camera.position.set(14.2+Math.sin(time*.095)*3.5,5.5+Math.sin(time*.19)*.43,28.2+Math.cos(time*.1)*1.5)
@@ -497,6 +502,14 @@ export function createGame(mount,root){
     const npc=session.state.npc
     toward.copy(npc.group.position);toward.y+=(npc.head.position.y+npc.body.position.y)*npc.group.scale.y
     camera.lookAt(toward)
+    const location=world.location(npc.group.position.x,npc.group.position.z,npc.group.position.y)
+    const outdoor=location==='주차장',hall=location.includes('복도'),lounge=location.includes('휴게')
+    conversationFill.color.setHex(outdoor?0xe4efff:hall?0xe6efff:lounge?0xffe2c2:0xffeedb)
+    conversationFill.intensity=outdoor?.28:hall?.85:.7
+    conversationFill.position.copy(camera.position)
+    conversationFill.position.y+=.30
+    conversationFill.position.x+=Math.cos(npc.group.rotation.y)*.34
+    conversationFill.position.z-=Math.sin(npc.group.rotation.y)*.34
    }
    if(playing){findTargets();highlightAge=Math.max(0,highlightAge-dt)}
    else {target=null;interact=null}
@@ -510,7 +523,7 @@ export function createGame(mount,root){
      audio.stopVoice();audio.play('dialogue',.8+npc.id%8*.07)
      const speech={text:line,elapsed:0,duration:Math.max(.35,line.length/12),boundary:-1}
      npc.speech=speech
-     audio.speak(line,.81+npc.id%8*.055,(.89+npc.id%7*.052)*Math.min(1.22,settings.dialogueSpeed),speech)
+     speech.voiced=audio.speak(line,.81+npc.id%8*.055,(.89+npc.id%7*.052)*Math.min(1.22,settings.dialogueSpeed),speech)
      render()
     }
    }
@@ -537,7 +550,7 @@ export function createGame(mount,root){
    if(rivalTime>0){rivalTime-=dt;if(rivalTime<=0)crowd.rival.group.visible=false}
    for(const d of world.doors){
     d.angle=T.MathUtils.lerp(d.angle,d.open?-Math.PI/2:0,1-Math.exp(-12*dt))
-    d.pivot.rotation.y=d.angle
+    d.updatePose()
    }
    saveTimer+=dt
    if(saveTimer>=8){saveTimer=0;saveGame()}
@@ -548,7 +561,7 @@ export function createGame(mount,root){
   sky.copy(daylight).lerp(evening,dusk);scene.fog.color.copy(sky)
   sun.intensity=2.45-dusk*1.4;hemi.intensity=2-dusk*.62
   audio.music(cinematic,active||cinematic)
-  hudTimer+=dt;fpsTimer+=dt;frames++
+  hudTimer+=dt;fpsTimer+=frameDelta;frames++
   if(hudTimer>.10){
    hudTimer=0
    const showHud=day&&!cinematic&&(active||view==='pause'||view==='notebook')

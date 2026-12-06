@@ -1,15 +1,43 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { box, mesh, sign, vehicle, person } from './models.js'
+import { facade, garageInterior, glass, lobbyInterior, officeInterior } from './stationArchitecture.js'
 const roomsByFloor=[
  [['소방차 차고','garage'],['행정 사무실','office'],['탕비실','kitchen'],['식당','dining'],['로비','lobby'],['휴게실','rest']],
  [['팀장실','office'],['소방서장실','chief'],['회의실','meeting'],['개인 사무실','office'],['직원 대기실','rest'],['체력 단련실','gym']]
 ]
+const tileSize=64
+const tilePixels=new Uint8Array(tileSize**2*4)
+for(let i=0;i<tileSize**2;i++){
+ const x=i%tileSize,y=Math.floor(i/tileSize)
+ const seam=Math.min(x,y,tileSize-1-x,tileSize-1-y)
+ const shade=seam===0?150:seam===1?185:208+(Math.imul(i+31,16777619)>>>26)%17
+ tilePixels.set([shade,shade-4,shade-11,255],i*4)
+}
+const tileMap=new T.DataTexture(tilePixels,tileSize,tileSize)
+tileMap.colorSpace=T.SRGBColorSpace
+tileMap.wrapS=tileMap.wrapT=T.RepeatWrapping
+tileMap.magFilter=T.LinearFilter;tileMap.minFilter=T.LinearMipmapLinearFilter
+tileMap.generateMipmaps=true;tileMap.needsUpdate=true
+const tileMaterial=new T.MeshStandardMaterial({map:tileMap,color:0xe4e0d5,roughness:.76})
+
+function tileFloor(parent,x,y,z,w,d){
+ const geometry=new T.PlaneGeometry(w,d)
+ geometry.rotateX(-Math.PI/2)
+ const uv=geometry.attributes.uv
+ for(let i=0;i<uv.count;i++){
+  uv.setXY(i,(x+(uv.getX(i)-.5)*w)/.76,(-z+(uv.getY(i)-.5)*d)/.76)
+ }
+ const floor=new T.Mesh(geometry,tileMaterial)
+ floor.position.set(x,y,z);floor.receiveShadow=true
+ parent.add(floor)
+}
+
 function batch(group) {
  group.updateMatrixWorld(true)
  const sets=new Map()
  for(const object of [...group.children]){
-  if(!object.geometry || object.material.map)continue
+  if(!object.geometry||object.material.map||object.material.transparent)continue
   if(!sets.has(object.material))sets.set(object.material,[])
   const geometry=object.geometry.index?object.geometry.toNonIndexed():object.geometry.clone()
   geometry.applyMatrix4(object.matrix)
@@ -30,18 +58,44 @@ export function createStation(scene) {
   b(x,y,z,w,h,d,c)
   walls.push({x,z,w,d,floor})
  }
- function wall(x,z,w,d,floor){solid(x,floor*3.7+1.76,z,w,3.52,d,0xc9cdc2,floor);b(x,floor*3.7+.42,z,w+.02,.84,d+.02,0x526963)}
+ function wall(x,z,w,d,floor){
+  solid(x,floor*3.7+1.76,z,w,3.52,d,0xd0d1c9,floor)
+  b(x,floor*3.7+.115,z,w+.025,.23,d+.025,0x59656a)
+ }
  function door(x,z,floor,label,wide=false){
   const y=floor*3.7, half=wide?1.72:1.05
+  const shutter=label==='차량 출입구',entrance=label==='정문'
+  const height=shutter?2.92:2.36
   const pivot=new T.Group();pivot.position.set(x-half,y,z);scene.add(pivot)
-  box(pivot,half,1.18,0,half*2,2.36,.13,wide?0x3d575c:0x52736c)
-  box(pivot,half,1.65,.075,half*1.65,.68,.02,0x91b6bb)
-  box(pivot,half*1.78,1.05,.12,.11,.11,.18,0xdfbd76)
-  b(x-half-.11,1.22+y,z,.22,2.44,.25,0x314742)
-  b(x+half+.11,1.22+y,z,.22,2.44,.25,0x314742)
-  sign(fixture,label,x,2.72+y,z+.145,half*2.04,.35)
-  const item={x,y,z,pivot,floor,half,label,open:true,angle:-Math.PI/2}
-  pivot.rotation.y=item.angle; doors.push(item)
+  const frameColor=0x414c54
+  if(shutter){
+   box(pivot,half,height*.5,0,half*2,height,.105,0x717e86)
+   for(let i=1;i<16;i++)box(pivot,half,height*i/16,0,half*2,.016,.116,0x55636d)
+   for(const edge of [x-half,x+half])b(edge,y+height*.50,z,.085,height,.16,frameColor)
+  }else if(entrance){
+   glass(pivot,half,1.18,0,half*2-.13,2.25,.052)
+   for(const px of [.042,half,half*2-.042])box(pivot,px,1.18,0,.086,2.36,.12,frameColor)
+   for(const py of [.044,2.316])box(pivot,half,py,0,half*2,.088,.12,frameColor)
+   box(pivot,half*1.78,1.08,.108,.044,.36,.10,0xa6aaab)
+  }else{
+   box(pivot,half,1.18,0,half*2,2.36,.13,0x697777)
+   box(pivot,half,1.67,.075,half*1.64,.57,.024,0x445158)
+   box(pivot,half,1.67,.092,half*1.51,.49,.024,0x9bbbbc)
+   box(pivot,half*1.78,1.05,.116,.105,.029,.13,0xacb0ac)
+  }
+  for(const dx of [-half-.10,half+.10])b(x+dx,y+height*.5,z,.20,height+.08,.24,frameColor)
+  b(x,y+height+.033,z,half*2+.40,.107,.23,frameColor)
+  if(!entrance&&!shutter)sign(fixture,label,x,2.70+y,z+.145,half*2.04,.29,'#39454c','#f1eee1')
+  const item={x,y,z,pivot,floor,half,label,shutter,open:true,angle:-Math.PI/2}
+  item.updatePose=()=>{
+   if(shutter){
+    const opening=T.MathUtils.clamp(-item.angle/(Math.PI/2),0,1)
+    pivot.scale.y=1-opening*.92
+    pivot.position.y=y+height*(1-pivot.scale.y)
+   }else pivot.rotation.y=item.angle
+  }
+  item.updatePose()
+  doors.push(item)
   return item
  }
  function table(x,y,z,w=2,d=.85,color=0x9e7960){
@@ -62,23 +116,24 @@ export function createStation(scene) {
  for(let f=0;f<2;f++){
   const y=f*3.7
   b(0,y-.12,0,36,.24,25,f?0xb5bdb2:0xaeb6ab)
-  b(0,y+.012,0,36,.026,4.25,0x6f8075)
-  for(let i=-17;i<=17;i+=2)b(i,y+.027,.0,.91,.01,.045,0xe8d790)
+  tileFloor(fixture,0,y+.009,0,36,4.4)
   for(const s of [-1,1])for(let i=0;i<3;i++){
    const x=xCenters[i], z=s*7.36, corridorEdge=s*2.2, outer=s*12.5
    const [label,kind]=roomsByFloor[f][(s===-1?0:3)+i]
    rooms.push({x,z,y,label,kind,floor:f,side:s})
+   if(['lobby','office','chief','meeting'].includes(kind))tileFloor(fixture,x,y+.009,s*7.35,12,10.3)
    const half=kind==='garage'?1.72:1.05
+   const outerJamb=f===0&&(kind==='lobby'||kind==='garage')?1.72:1.4
    for(const side of [-1,1]){
     const width=6-half
     wall(x+side*(half+width/2),corridorEdge,width,.19,f)
-    wall(x+side*2.35,outer,1.9,.22,f)
+    wall(x+side*(outerJamb+3.30)/2,outer,3.30-outerJamb,.22,f)
     wall(x+side*5.59,outer,.82,.22,f)
     wall(x+side*4.87,outer,.64,.22,f)
     b(x+side*3.94,y+.51,outer,1.23,1.02,.22,0xc9cdc2)
     b(x+side*3.94,y+2.99,outer,1.23,1.03,.22,0xc9cdc2)
-    b(x+side*3.94,y+1.74,outer,1.25,1.55,.11,0x7eaaa9)
-    b(x+side*3.94,y+1.74,outer,.073,1.55,.18,0x425b56)
+    glass(fixture,x+side*3.94,y+1.74,outer,1.25,1.55,.064)
+    b(x+side*3.94,y+1.74,outer,.073,1.55,.18,0x474f54)
     walls.push({x:x+side*3.94,z:outer,w:1.27,d:.22,floor:f})
    }
    door(x,corridorEdge,f,label,kind==='garage')
@@ -124,6 +179,9 @@ export function createStation(scene) {
     b(x+4.55,y+1.22,z+s*2.45,.08,.28,.08,0x707a75)
    }
    if(kind==='garage')for(let i=0;i<5;i++)solid(x-5.34,y+1,z-2+i*.88,.73,2,.72,0x5d6d62,f)
+   if(kind==='garage')garageInterior(fixture,solid,x,y,z)
+   if(kind==='lobby')lobbyInterior(fixture,solid,x,y,z)
+   if(kind==='office'&&f===0)officeInterior(fixture,x,y,z)
    nodes.push({x,z:0,y},{x,z:s*1.55,y},{x,z:s*3.15,y},{x,z,y})
   }
   wall(-18,0,.22,4.4,f)
@@ -147,12 +205,10 @@ export function createStation(scene) {
  b(0,7.52,0,36.8,.28,25.7,0x43544e)
  for(let x=-16;x<=16;x+=8)b(x,7.86,0,2.6,.43,3.3,0x61736b)
  b(0,-.29,3,64,.55,59,0x75816a)
- b(0,-.038,18.5,37,.07,15,0x4b5657)
+ b(0,-.038,19.25,37,.07,13.5,0x4b5657)
  for(let x=-16;x<=16;x+=3.4)b(x,.006,22,.055,.012,4.6,0xcdc7a8)
  for(let x=-14;x<=14;x+=4)b(x,.009,14,.08,.017,1.1,0xe6e0c8)
- b(0,3.28,12.68,12.7,.48,.29,0xac5140)
- sign(fixture,'창원 용마소방서',0,3.28,12.85,7,.41)
- sign(fixture,'YONGMA FIRE STATION   ·   CHANGWON',0,4.04,12.64,7,.44)
+ facade(fixture,solid)
  for(const x of [-19,19,-10,10]){
   b(x,.17,15,3,.4,1.47,0x8c8265)
   for(const dx of [-.85,0,.85]){
@@ -162,6 +218,8 @@ export function createStation(scene) {
   }
  }
  const truck=vehicle(scene,-12,-8.5,0xb33228)
+ truck.rotation.y=Math.PI
+ sign(truck,'119',0,1.01,2.96,.57,.23,'#a62c23','#f4e9ce')
  const ambulance=vehicle(scene,-8,20,0xe8e5d5,'ambulance')
  const reserve=vehicle(scene,13.5,18.2,0xc84435)
  reserve.rotation.y=-.17
@@ -203,6 +261,10 @@ export function createStation(scene) {
   }
   for(const d of doors){
    if(d.floor!==f)continue
+   if(d.shutter){
+    if(d.angle>-1.28&&Math.abs(x-d.x)<d.half+r&&Math.abs(z-d.z)<r+.07)return true
+    continue
+   }
    const dx=x-(d.x-d.half), dz=z-d.z
    const along=dx*Math.cos(d.angle)-dz*Math.sin(d.angle)
    const across=dx*Math.sin(d.angle)+dz*Math.cos(d.angle)

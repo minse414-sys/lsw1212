@@ -50,7 +50,7 @@ export function replyDelay(npc,cue,speed=1){
 export function mouthCue(text,index){
  const syllable=text[index]||''
  const code=syllable.charCodeAt(0)-0xac00
- if(code<0||code>=11172)return {open:0,round:0}
+ if(!(code>=0&&code<11172))return {open:0,round:0}
  const vowel=Math.floor(code/28)%21
- return {open:[0,2,4,6,9,14].includes(vowel)?.85:[8,12,13,17,18].includes(vowel)?.43:.58,round:[8,9,10,11,12,13,14,15,16,17].includes(vowel)?.78:.12}
+ return {open:[0,2,4,6,9,14].includes(vowel)?.85:[8,12,13,17,18].includes(vowel)?.43:.58,round:[8,9,10,11,12,13,14,15,16,17].includes(vowel)?.78:.12,vowel}
 }

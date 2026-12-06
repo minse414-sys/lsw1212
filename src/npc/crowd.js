@@ -1,69 +1,47 @@
 import * as T from 'three'
 import { box, mesh, person, sign } from '../world/models.js'
+import { customerUniform } from '../world/workwear.js'
 import { customers } from '../data/customers.js'
 import { activityFor, chooseRoom, makeTemper, updateTemper } from './behavior.js'
 import { express } from './expression.js'
+import { posePerson } from './locomotion.js'
 import { detour } from './navigation.js'
 import { characterSkin } from './face.js'
-const uniforms=[0x344b58,0x425949,0x514453,0x455c63,0x4c586f,0x576359]
+import { createHeadAppearance } from './headAsset.js'
+import { assignAppearances, newCrowdSeed, randomFromSeed, shuffled } from './appearancePresets.js'
 const cupShape=new T.CylinderGeometry(.064,.05,.15,7)
 const distantHead=new T.SphereGeometry(.113,9,6)
+distantHead.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(distantHead.attributes.position.count*3).fill(1),3))
 const chats=['교대 전에 장비 인수인계만 하고 갈게요.','오늘 점심은 국밥 어때요?','구급차 장비표 확인했어요?','아까 온 영업사원, 인턴이라던데요.','커피 한 잔 더 하실 분 있어요?','출동 기록은 제가 올려둘게요.']
-function pose(npc,pace,dt,phase){
- const blend=1-Math.exp(-dt*12)
- npc.gaitWeight=T.MathUtils.lerp(npc.gaitWeight,Math.min(1,pace/.9),blend)
- if(pace>0)npc.stride+=dt*pace*(npc.dispatch?5.7:7.6)
- const gait=npc.gaitWeight
- const running=npc.dispatch?1.3:1
- const breath=Math.sin(phase*(1.7+npc.id%5*.07)+npc.id)
- npc.seated=T.MathUtils.lerp(npc.seated,npc.seatReady&&!npc.customer?1:0,1-Math.exp(-dt*5))
- npc.body.position.y=gait*(.016+.022*(1-Math.cos(npc.stride*2)))+breath*.0026*(1-gait)-npc.seated*.414
- npc.body.rotation.z=Math.sin(npc.stride)*.034*gait+Math.sin(phase*.39+npc.id)*.017*(1-gait)
- npc.body.rotation.x=.067*gait*running
- for(let i=0;i<2;i++){
-  const step=npc.stride+i*Math.PI
-  const forward=Math.sin(step)
-  const lifting=Math.max(0,Math.cos(step))
-  const hip=-forward*.34*gait*running-npc.seated*1.50
-  const knee=(.045+.81*lifting**1.5)*gait*running+npc.seated*1.48
-  npc.legs[i].rotation.x=T.MathUtils.lerp(npc.legs[i].rotation.x,hip,blend)
-  npc.shins[i].rotation.x=T.MathUtils.lerp(npc.shins[i].rotation.x,knee,blend)
-  npc.feet[i].rotation.x=T.MathUtils.lerp(npc.feet[i].rotation.x,-hip-knee*(npc.seated>.5?1:.63)-lifting*.10*gait,blend)
-  const holding=/휴대폰|커피|물 마시기|전화|서류|무전기/.test(npc.activity)&&i===1&&!npc.customer
-  const greeting=npc.handshake>0&&i===1
-  const sip=holding&&/커피|물 마시기/.test(npc.activity)&&Math.sin(phase*.84+npc.id)>.61
-  const gesturing=i===1&&(npc.chatTime>0||npc.customer&&['reject','amused','doubt'].includes(npc.expression))
-  const idle=(1-gait)*Math.sin(phase*.79+npc.id+i)*.034
-  const typing=npc.activity==='컴퓨터 사용'&&npc.seated>.62
-  const stretch=npc.activity==='스트레칭'&&gait<.2&&!npc.customer
-  const arm=greeting?-.88+Math.sin(phase*21)*.08:sip?-.72:typing?-.72:stretch?-1.5-Math.sin(phase*.7)*.7:holding&&gait<.3?-.35:gesturing?-.38+Math.sin(phase*3)*.10:forward*.28*gait+idle
-  const forearm=greeting?-.38:sip?-1.82:typing?-.55+Math.sin(phase*15+i)*.038:holding&&gait<.3?-1.07:gesturing?-.75:-.10-.20*lifting*gait
-  npc.arms[i].rotation.x=T.MathUtils.lerp(npc.arms[i].rotation.x,arm,blend)
-  npc.forearms[i].rotation.x=T.MathUtils.lerp(npc.forearms[i].rotation.x,forearm,blend)
-  npc.hands[i].rotation.x=T.MathUtils.lerp(npc.hands[i].rotation.x,holding?-.22:idle,blend)
-  if(npc.head.visible)for(const [finger,digit] of npc.fingers[i].entries()){
-   const grip=holding||greeting?-.63:typing?-.25+Math.sin(phase*17+finger)*.16:-.19+idle
-   digit.rotation.x=T.MathUtils.lerp(digit.rotation.x,grip,blend)
-  }
- }
+const distantHairMaterials=new Map()
+function distantHair(color){
+ if(!distantHairMaterials.has(color))distantHairMaterials.set(color,new T.MeshStandardMaterial({color,roughness:.92,side:T.DoubleSide}))
+ return distantHairMaterials.get(color)
 }
 export function createCrowd(scene,world,onAmbient){
  const npcs=customers.map(record=>{
-  const model=person(scene,record.id,uniforms[record.id%uniforms.length],record.job,record.age)
+  const model=person(scene,record.id,customerUniform(record.id),record.job,record.age)
   const hand=model.hands[1]
   const cup=mesh(hand,cupShape,0xe4d3a4,0,-.034,.053)
   const phoneProp=box(hand,0,-.042,.048,.067,.115,.025,0x647a7e)
   const folder=box(hand,0,-.079,.050,.15,.205,.025,0x9b8160)
+  const proxy=new T.Group()
+  proxy.visible=false;proxy.position.y=model.head.position.y;model.body.add(proxy)
   const proxyHead=new T.Mesh(distantHead,characterSkin(record.id,record.age))
-  proxyHead.visible=false;proxyHead.position.y=1.58;proxyHead.scale.set(.95,1.24,.92);model.body.add(proxyHead)
+  proxyHead.scale.set(.91,1.20,.85);proxy.add(proxyHead)
+  const proxyHair=new T.Mesh(model.head.userData.hairProxy,distantHair(model.head.userData.hairColor))
+  proxy.add(proxyHair)
   const done=sign(model.group,'✓ 발급 완료',0,2.13,0,1.22,.23,'#385844')
   done.visible=false
-  return {...record,...model,cup,phoneProp,folder,proxyHead,done}
+  return {...record,...model,cup,phoneProp,folder,proxy,proxyHead,proxyHair,done,appearance:createHeadAppearance(model.head.userData.look,record.id)}
  })
  const rival=person(scene,99,0x685047)
  rival.group.visible=false
  const marker=sign(scene,'E  대화',0,0,0,.86,.22,'#b39248','#171a16');marker.visible=false
  const potential=new T.Vector3()
+ const frustum=new T.Frustum(),projection=new T.Matrix4()
+ const headBounds=new T.Sphere(new T.Vector3(),.27),lookPoint=new T.Vector3()
+ const headRanges={low:[3,6],medium:[5,10],high:[7,14],ultra:[9,19]}
  let lastChat=-20
  function clearOfPeople(x,y,z,ignore,distance=.82){
   const actors=rival.group.visible?[...npcs,rival]:npcs
@@ -73,18 +51,34 @@ export function createCrowd(scene,world,onAmbient){
    return Math.abs(y-p.y)>.5||(x-p.x)**2+(z-p.z)**2>=distance**2
   })
  }
- function spawn(npc,room){
+ function spawn(npc,room,random,avoid){
   const lane=room.kind==='garage'?-2.55:0
-  for(const dz of [0,.95,-.95,1.9,-1.9,2.85,-2.85]){
-   for(const dx of [0,-1.1,1.1,-2.2,2.2,-3.3,3.3]){
-    const x=room.x+lane+dx,z=room.z+dz
-    if(world.blocked(x,z,room.y,.32)||!clearOfPeople(x,room.y,z,npc))continue
-    npc.room=room;npc.destination=room;npc.route=[];npc.wait=3+npc.id%13
-    npc.group.position.set(x,room.y,z);npc.group.visible=true
-    return true
-   }
+  const radius=Math.max(.32,.32*(npc.lookPreset?.shoulders??1))
+  function claim(x,z){
+   if(world.blocked(x,z,room.y,radius)||!clearOfPeople(x,room.y,z,npc,.88))return false
+   if(avoid&&Math.abs(room.y-avoid.y)<.55&&Math.hypot(x-avoid.x,z-avoid.z)<.96)return false
+   npc.room=room;npc.destination=room;npc.route=[];npc.wait=3+random()*12
+   npc.group.position.set(x,room.y,z)
+   npc.group.rotation.y=random()*Math.PI*2
+   npc.group.visible=true
+   return true
   }
-  return false
+  for(let sample=0;sample<18;sample++){
+   const x=room.x+lane+(random()-.5)*6.5,z=room.z+(random()-.5)*6.3
+   if(claim(x,z))return true
+  }
+  const slots=[-2.85,-1.9,-.95,0,.95,1.9,2.85].flatMap(dz=>
+   [-3.3,-2.2,-1.1,0,1.1,2.2,3.3].map(dx=>[room.x+lane+dx,room.z+dz]))
+  return shuffled(slots,random).some(([x,z])=>claim(x,z))
+ }
+ function applyLook(npc){
+  const preset=npc.lookPreset
+  if(!preset||!npc.setLook(preset))return
+  npc.appearance=createHeadAppearance(npc.head.userData.look,preset.visualId,npc.id)
+  npc.proxyHead.material=characterSkin(preset.visualId,npc.age)
+  npc.proxy.scale.copy(npc.head.scale)
+  npc.proxyHair.geometry=npc.head.userData.hairProxy
+  npc.proxyHair.material=distantHair(npc.head.userData.hairColor)
  }
  const route=(npc,room)=>{
   const old=npc.room
@@ -103,28 +97,47 @@ export function createCrowd(scene,world,onAmbient){
   ]
   npc.destination=room
  }
- function reset(count,states={},stage=0,shift=0){
+ function reset(count,states={},stage=0,shift=0,seed=newCrowdSeed(),player=null){
   for(const npc of npcs)npc.group.visible=false
   rival.group.visible=false
-  for(const npc of npcs){
+  lastChat=-20
+  const presets=assignAppearances(npcs.length,seed)
+  const random=randomFromSeed(seed^0x73ea2d19)
+  const occupancy=new Map(world.rooms.map(room=>[room,0]))
+  const lobby=world.rooms.find(room=>room.kind==='lobby')
+  for(const npc of shuffled(npcs,random)){
    const record=customers[npc.id],visible=npc.id<count||npc.id>=34-shift
    Object.assign(npc,record,{cards:Math.min(8,record.cards+Math.floor(stage/2)),trust:Math.max(24,record.trust-stage),interest:record.interest,patience:Math.max(50,record.patience-stage),status:null,departed:false,referral:false,groupLead:false,temper:makeTemper(record),memory:null,...states[npc.id]})
-   const slot=npc.id%12, room=world.rooms[slot]
-   npc.room=room;npc.destination=room;npc.route=[];npc.wait=3+npc.id%13
-   if(visible&&!npc.departed){
-    if(!spawn(npc,room))world.rooms.some(candidate=>candidate.floor===room.floor&&spawn(npc,candidate))
+   npc.lookPreset=presets[npc.id]
+   const options=shuffled(world.rooms,random).sort((a,b)=>occupancy.get(a)-occupancy.get(b))
+   if(visible&&!npc.departed&&lobby&&occupancy.get(lobby)===0){
+    options.splice(options.indexOf(lobby),1)
+    options.unshift(lobby)
    }
-   npc.cycle=0;npc.activity=activityFor(npc,room,npc.cycle)
+   npc.room=options[0];npc.destination=npc.room;npc.route=[];npc.wait=3+random()*12
+   if(visible&&!npc.departed){
+    if(options.some(room=>spawn(npc,room,random,player))){
+     applyLook(npc)
+     occupancy.set(npc.room,occupancy.get(npc.room)+1)
+    }
+   }
+   npc.cycle=0;npc.activity=activityFor(npc,npc.room,npc.cycle)
    npc.cup.visible=npc.activity==='커피 마시기'
    npc.phoneProp.visible=npc.activity==='휴대폰 보기'
    npc.done.visible=npc.status==='issued';npc.handshake=0;npc.dispatch=false
-   npc.stride=npc.id*.9;npc.gaitWeight=0
-   npc.expression='neutral';npc.speech=null;npc.chatTime=0;npc.chatPartner=null;npc.speed=0;npc.replan=0;npc.blinkClock=(npc.id%9)*.31;npc.seated=0;npc.seatReady=false;npc.targetSeat=null
+   npc.stride=(npc.id*.618)%1;npc.gaitWeight=0;npc.walkSpeed=0
+   npc.expression='neutral';npc.speech=null;npc.chatTime=0;npc.chatPartner=null;npc.speed=0;npc.replan=0;npc.blinkClock=(npc.id%9)*.31;npc.seated=0;npc.seatReady=false;npc.targetSeat=null;npc.customer=false
+   npc.body.position.set(0,0,0);npc.body.rotation.set(0,0,0);npc.head.rotation.set(0,0,0)
   }
  }
- function arrive(npc){
-  const room=world.rooms[npc.id%world.rooms.length]
-  return spawn(npc,room)||world.rooms.some(candidate=>candidate.floor===room.floor&&spawn(npc,candidate))
+ function arrive(npc,player=null){
+  const previous=npc.room
+  const options=shuffled(world.rooms,Math.random)
+  if(options.includes(previous))options.push(...options.splice(options.indexOf(previous),1))
+  if(!options.some(room=>spawn(npc,room,Math.random,player)))return false
+  applyLook(npc)
+  npc.activity=activityFor(npc,npc.room,npc.cycle)
+  return true
  }
  function update(dt,camera,active,customer,focus,phase,progress=0,quality='medium',waiting=false){
   marker.visible=!!focus
@@ -132,12 +145,22 @@ export function createCrowd(scene,world,onAmbient){
    marker.position.copy(focus.group.position);marker.position.y+=2.27;marker.quaternion.copy(camera.quaternion)
   }
   const listener=customer?npcs.find(n=>n!==customer&&n.group.visible&&!n.dispatch&&n.id%3===0&&n.group.position.distanceToSquared(customer.group.position)<5):null
+  camera.updateMatrixWorld()
+  frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+  const [near,mid]=headRanges[quality]||headRanges.medium
   for(const npc of npcs){
    if(!npc.group.visible)continue
    const p=npc.group.position
    const distance=p.distanceToSquared(camera.position)
-   const detailed=npc===customer||distance<({low:49,medium:144,high:256,ultra:484}[quality]||144)
-   npc.head.visible=detailed;npc.proxyHead.visible=!detailed
+   headBounds.center.copy(p)
+   headBounds.center.y+=(npc.head.position.y+npc.body.position.y)*npc.group.scale.y
+   const inView=frustum.intersectsSphere(headBounds)
+   const priority=npc===customer||npc===focus
+   const tier=priority||distance<near**2?'high':distance<mid**2?'medium':'low'
+   if(priority||inView&&distance<650)npc.appearance.select(tier)
+   npc.head.userData.hairDetail.visible=tier==='high'
+   const detailed=priority||tier!=='low'||!!npc.appearance.rig&&inView
+   npc.head.visible=detailed;npc.proxy.visible=!detailed
    npc.hands.forEach(hand=>{hand.visible=detailed})
    if(distance>650&&npc!==customer&&npc!==focus&&!npc.dispatch)continue
    npc.done.quaternion.copy(npc.group.quaternion).invert().multiply(camera.quaternion)
@@ -214,16 +237,18 @@ export function createCrowd(scene,world,onAmbient){
    npc.cup.visible=/커피|물 마시기/.test(npc.activity)&&pace===0
    npc.phoneProp.visible=/휴대폰|전화/.test(npc.activity)&&pace===0
    npc.folder.visible=/서류|회의/.test(npc.activity)&&pace===0
-   pose(npc,pace,dt,phase)
-   if(detailed){
-    express(npc,dt,phase,npc.customer,npc.customer&&waiting)
+   posePerson(npc,pace,dt,phase)
+   if(priority||inView&&detailed&&tier!=='low'){
     const look=npc===listener?customer:npc.chatTime>0?npc.chatPartner:null
+    let target=npc.customer?camera.position:null
     if(look&&!npc.customer&&!pace){
-     const delta=Math.atan2(look.group.position.x-p.x,look.group.position.z-p.z)-npc.group.rotation.y
-     const yaw=Math.atan2(Math.sin(delta),Math.cos(delta))
+     const offset=Math.atan2(look.group.position.x-p.x,look.group.position.z-p.z)-npc.group.rotation.y
+     const yaw=Math.atan2(Math.sin(offset),Math.cos(offset))
      if(npc.chatTime>0)npc.group.rotation.y+=yaw*(1-Math.exp(-dt*4))
-     npc.head.rotation.y=T.MathUtils.lerp(npc.head.rotation.y,T.MathUtils.clamp(yaw,-.52,.52),1-Math.exp(-dt*5))
+     target=lookPoint.copy(look.group.position)
+     target.y+=(look.head.position.y+look.body.position.y)*look.group.scale.y
     }
+    express(npc,dt,phase,npc.customer,npc.customer&&waiting,target)
    }
   }
   if(rival.group.visible){

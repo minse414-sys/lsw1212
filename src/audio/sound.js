@@ -39,6 +39,7 @@ export function createSound(settings){
   const line=new SpeechSynthesisUtterance(text)
   line.lang='ko-KR';line.voice=voice;line.pitch=pitch;line.rate=rate;line.volume=settings.voice*settings.volume
   if(animation){
+   line.onstart=()=>{animation.started=true;animation.elapsed=0}
    line.onboundary=event=>{animation.boundary=event.charIndex;animation.boundaryAt=animation.elapsed}
    line.onend=line.onerror=()=>{animation.duration=animation.elapsed;animation.done=true}
   }

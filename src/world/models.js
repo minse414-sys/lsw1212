@@ -1,6 +1,10 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { characterSkin, faceMesh, scalpMesh } from '../npc/face.js'
+import { addEars, makeMouth } from '../npc/faceDetails.js'
+import { addEyes, addGlasses } from '../npc/eyes.js'
+import { addHand } from '../npc/hands.js'
+import { addNeck, dressBelt, dressJacket, dressShoes, dressTrousers, wear } from './workwear.js'
 const materials = new Map()
 const boxes = new Map()
 export function material(color,smooth=false) {
@@ -61,32 +65,6 @@ export function vehicle(parent,x,z,color,kind='truck') {
  return g
 }
 const faceGeo=new T.SphereGeometry(1,16,12)
-function jacketGeometry(){
- const profile=[
-  [.891,.171,.101], [.927,.185,.112], [.973,.181,.124],
-  [1.026,.167,.124],[1.081,.176,.135],[1.145,.192,.126],
-  [1.209,.218,.135],[1.264,.226,.131],[1.317,.210,.113],
-  [1.351,.179,.102],[1.387,.094,.078],[1.414,.064,.064]
- ]
- const segments=24,positions=[],indices=[]
- for(const [i,[y,w,d]] of profile.entries()){
-  for(let j=0;j<=segments;j++){
-   const a=j/segments*Math.PI*2
-   const fold=Math.sin(a*5+y*51)*.0032+Math.sin(a*3-y*39)*.0022
-   positions.push(Math.sin(a)*(w+fold),y,Math.cos(a)*(d+fold))
-   if(i<profile.length-1&&j<segments){
-    const n=i*(segments+1)+j
-    indices.push(n,n+1,n+segments+1,n+1,n+segments+2,n+segments+1)
-   }
-  }
- }
- const geometry=new T.BufferGeometry()
- geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
- geometry.setIndex(indices);geometry.computeVertexNormals()
- return geometry
-}
-const bodyGeo=jacketGeometry()
-const limbGeo=new T.CapsuleGeometry(1,1,4,8)
 function oval(parent,color,x,y,z,w,h,d,geometry=faceGeo){
  const part=mesh(parent,geometry,color,x,y,z)
  if(geometry===faceGeo)part.material=material(color,true)
@@ -117,101 +95,117 @@ function mergeUniform(body){
 export function person(parent,id,uniform=0x374c54,job='',age=32) {
  const group=new T.Group();parent.add(group)
  const body=new T.Group();group.add(body)
- const skin=[0xd5a586,0xb98266,0xe5b999,0xc78b70,0xe4ab83][id%5]
+ const outfit=new T.Group();body.add(outfit)
  const skinMaterial=characterSkin(id,age)
- const hair=age>=54?0x777370:[0x252326,0x392c25,0x1e2220,0x5a4235][id%4]
- mesh(body,bodyGeo,uniform,0,0,0).material=material(uniform,true)
- const trousers=id>=90?uniform:0x27333b
- oval(body,trousers,0,.87,0,.187,.15,.108)
- oval(body,skin,0,1.425,0,.061,.102,.059)
- box(body,.096,1.245,.128,.061,.026,.012,0xd5ac66)
- if(id>=90){
-  box(body,0,1.31,.139,.126,.15,.019,0xe4e2da)
-  box(body,0,1.271,.153,.034,.16,.013,id===96?0x546d87:0x96604d)
-  for(const s of [-1,1])box(body,s*.079,1.304,.152,.061,.16,.019,uniform).rotation.z=s*.32
- }else{
-  const trim={구조:0xc9ae64,진압:0xb48e5b,구급:0x8bbab3,행정:0x87949e}[job]??0x9b9973
-  box(body,0,1.08,.132,.013,.51,.022,0x26363b)
-  box(body,0,1.017,.127,.38,.018,.018,trim)
-  box(body,0,.912,.111,.34,.044,.027,0x222a2d)
-  box(body,.039,.912,.13,.058,.035,.016,0x788582)
-  for(const s of [-1,1]){
-   box(body,s*.105,1.166,.134,.098,.082,.02,uniform)
-   box(body,s*.105,1.206,.151,.106,.019,.015,0x293a40)
-   box(body,s*.044,1.398,.068,.054,.063,.055,uniform).rotation.z=s*.35
-  }
+ dressJacket(outfit,uniform,job,id)
+ const trousers=id>=90?uniform:new T.Color(uniform).multiplyScalar(.59).getHex()
+ const neck=addNeck(body,skinMaterial)
+ if(id<90){
+  dressBelt(outfit,uniform)
   if(job!=='행정'){
-   box(body,-.136,1.271,.136,.058,.091,.024,0x222a2d)
-   box(body,-.146,1.333,.133,.012,.083,.013,0x222a2d)
+   box(outfit,-.136,1.271,.137,.046,.076,.022,0x222a2d)
+   box(outfit,-.146,1.323,.134,.009,.071,.011,0x222a2d)
   }
  }
  const head=new T.Group();head.position.y=1.585;body.add(head)
- const width=.102+(id%6)*.002
- const eyeWidth=.039+(id%5)*.0017,eyeHeight=.019+(id%4)*.0018
- faceMesh(head,id,age)
- scalpMesh(head,id,age)
- if(id%12>=10)oval(head,hair,0,-.057,-.101,.054,.039,.062)
- const eyes=[],irises=[],brows=[]
- for(const s of [-1,1]){
-  oval(head,skin,s*width,-.014,-.005,.015,.029,.02).material=skinMaterial
-  oval(head,0x90634f,s*(width+.006),-.013,.007,.009,.017,.006)
-  const eye=new T.Group();head.add(eye);eye.position.set(s*eyeWidth,eyeHeight+(s===1?(id%3-1)*.0016:0),.077)
-  eyes.push(eye)
-  oval(eye,0x423129,0,.0008,0,.019,.008,.009)
-  oval(eye,0xddd2bf,0,0,.003,.017,.006,.01)
-  const iris=oval(eye,0x554335,0,0,.012,.007,.006,.003);irises.push(iris)
-  oval(iris,0x1e1b19,0,0,.72,.56,.6,.48)
-  oval(iris,0xf5e9d2,-.27,.31,.87,.13,.15,.12)
-  const brow=oval(head,hair,s*(eyeWidth+.002),eyeHeight+.022,.078,.023,.0027+(id%4)*.0007,.004)
-  brow.rotation.z=s*.11;brows.push(brow)
-  if(age>=43)oval(head,0xa17768,s*.069,.011,.07,.018,.0013,.003).rotation.z=s*.18
-  oval(head,0x8f6355,s*.012,-.028,.104,.006,.003,.004)
- }
- const mouth=new T.Group();mouth.position.set(.001,-.066,.091);head.add(mouth)
- const mouthInside=oval(mouth,0x432520,0,0,0,.022,.003,.005)
- const teeth=oval(mouth,0xdbcdb4,0,.001,.004,.017,.0023,.002);teeth.visible=false
- const upperLip=oval(mouth,0x865246,0,.003,.001,.026,.0026,.006)
- const lowerLip=oval(mouth,0xa96d5e,0,-.005,.002,.024,.0035,.005)
- if(id%7===0||id===96){
-  for(const s of [-1,1]){
-   const frame=mesh(head,new T.TorusGeometry(.029,.0038,5,12),0x24292a,s*.043,.015,.102)
-   frame.scale.y=.74
-  }
-  box(head,0,.021,.106,.028,.006,.009,0x24292a)
- }
- if(id%5===3)oval(head,hair,0,-.05,.098,.031,.007,.004)
- const arms=[],forearms=[],legs=[],shins=[],feet=[],hands=[],fingers=[]
+ const arms=[],forearms=[],legs=[],shins=[],feet=[],hands=[],fingers=[],trouserCuffs=[]
  for(const s of [-1,1]){
   const shoulder=new T.Group();shoulder.position.set(s*.208,1.335,0);body.add(shoulder);arms.push(shoulder)
   shoulder.rotation.z=s*.105
-  oval(shoulder,uniform,0,-.115,0,.066,.10,.063,limbGeo)
+  wear(shoulder,id>=90?'suitArm':'workArm',uniform)
   if(id<90){
-   oval(shoulder,0xb49b61,s*.049,-.064,.034,.023,.035,.034)
+   box(shoulder,s*.058,-.063,.039,.014,.061,.029,0x8b794e).rotation.y=s*.28
    box(shoulder,0,-.171,.055,.089,.018,.011,0x8d9a91)
   }
   const elbow=new T.Group();elbow.position.y=-.235;shoulder.add(elbow);forearms.push(elbow)
-  oval(elbow,uniform,0,-.095,0,.053,.081,.052,limbGeo)
-  const wrist=new T.Group();wrist.position.set(0,-.202,.006);elbow.add(wrist);hands.push(wrist)
-  oval(wrist,skin,0,-.033,0,.037,.043,.021).material=skinMaterial
-  const digits=[];fingers.push(digits)
-  for(let finger=0;finger<5;finger++){
-   const thumb=finger===0
-   const digit=oval(wrist,skin,s*(thumb?.035:(finger-2.5)*.016),thumb?-.041:-.083,thumb?.006:.009,.008+Number(thumb)*.003,thumb?.025:.029-Math.abs(finger-2)*.004,.010)
-   digit.rotation.z=thumb?s*.43:(finger-2.5)*.06
-   digit.rotation.x=-.19;digit.material=skinMaterial
-   digits.push(digit)
+  wear(elbow,'cuff',uniform)
+  if(id>=90){
+   const cuff=wear(elbow,'cuff',0xe4e2d9)
+   cuff.scale.set(.86,.063,.87);cuff.position.y=-.204
+   for(const y of [-.196,-.181,-.166])oval(elbow,0x1d252c,s*.032,y,-.025,.0045,.0045,.0035)
   }
+  const wrist=new T.Group();wrist.position.set(0,-.202,.006);elbow.add(wrist);hands.push(wrist)
+  fingers.push(addHand(wrist,s,id,age))
   if(id%4===0&&s===-1)box(wrist,0,.004,.022,.048,.028,.012,0x353938)
-  const hip=new T.Group();hip.position.set(s*.096,.859,0);body.add(hip);legs.push(hip)
-  oval(hip,trousers,0,-.194,0,.079,.147,.08,limbGeo)
-  if(id<90&&job!=='행정')box(hip,s*.057,-.215,.017,.051,.147,.101,trousers)
+  const hip=new T.Bone();hip.position.set(s*.096,.859,0);body.add(hip);legs.push(hip)
+  if(id<90&&job!=='행정')box(hip,s*.057,-.215,.017,.037,.13,.093,trousers)
   const knee=new T.Group();knee.position.y=-.391;hip.add(knee);shins.push(knee)
-  oval(knee,trousers,0,-.186,0,.065,.136,.064,limbGeo)
+  const shinCloth=wear(knee,'shin',trousers)
+  trouserCuffs.push(shinCloth)
   const shoe=new T.Group();shoe.position.set(0,-.407,0);knee.add(shoe);feet.push(shoe)
-  oval(shoe,0x1d2327,0,-.005,.052,.076,.057,.139)
-  box(shoe,0,-.047,.051,.13,.023,.214,0x14191b)
+  dressShoes(shoe,s,id>=90)
  }
- group.scale.set(.87+(id%7)*.049,.93+(id%9)*.020,.89+(id%6)*.049)
- mergeUniform(body)
- return {group,body,head,arms,forearms,legs,shins,feet,hands,fingers,face:{eyes,irises,brows,mouth,mouthInside,teeth,upperLip,lowerLip}}
+ const pelvis=dressTrousers(body,legs,trousers)
+ mergeUniform(outfit)
+ const panels=outfit.children.map(mesh=>{
+  mesh.updateMatrix()
+  mesh.geometry=mesh.geometry.clone().applyMatrix4(mesh.matrix)
+  mesh.position.set(0,0,0);mesh.rotation.set(0,0,0);mesh.scale.set(1,1,1)
+  return {mesh,base:mesh.geometry.attributes.position.array.slice(),normals:mesh.geometry.attributes.normal.array.slice()}
+ })
+ const skinMeshes=[neck]
+ for(const hand of hands)hand.traverse(part=>{if(part.material===skinMaterial)skinMeshes.push(part)})
+ const face={}
+ let current
+ function setLook(preset=null){
+  const visualId=preset?.visualId??id
+  if(current===visualId)return false
+  current=visualId
+
+  const last=head.userData.look
+  if(last){
+   head.remove(last)
+   last.traverse(part=>{
+    if(part.userData.ownedGeometry)part.geometry.dispose()
+    if(part.userData.ownedMaterial)part.material.dispose()
+   })
+  }
+  const look=new T.Group()
+  head.add(look)
+  head.userData.look=look
+  faceMesh(look,visualId,age)
+  addEars(look,visualId,age)
+  scalpMesh(look,visualId,age)
+  head.userData.hairDetail=look.userData.hairDetail
+  head.userData.hairStyle=look.userData.hairStyle
+  head.userData.hairProxy=look.userData.hairProxy
+  head.userData.hairColor=look.userData.hairColor
+  const hair=age>=54?0x777370:[0x252326,0x392c25,0x1e2220,0x5a4235][visualId%4]
+  face.eyes=addEyes(look,visualId,age,hair)
+  Object.assign(face,makeMouth(look,visualId,age))
+  if(preset?.glasses??(id%7===0||id===96))addGlasses(look,visualId)
+  const skin=characterSkin(visualId,age)
+  for(const mesh of skinMeshes)mesh.material=skin
+  head.scale.set(preset?.headWidth??1,preset?.headLength??1,preset?.headDepth??1)
+  group.scale.set(preset?1:.87+(id%7)*.049,preset?.height??(.93+(id%9)*.020),preset?1:.89+(id%6)*.049)
+  const {shoulders=1,depth=1,waist=1,hips=1,arm=1,leg=1}=preset||{}
+  for(const {mesh,base,normals} of panels){
+   const {position,normal}=mesh.geometry.attributes
+   for(let i=0;i<position.count;i++){
+    const offset=i*3,y=base[offset+1]
+    const fit=T.MathUtils.smoothstep(y,.97,1.34)
+    const width=T.MathUtils.lerp(waist,shoulders,fit)
+    const front=T.MathUtils.lerp(1+(waist-1)*.75,depth,fit)
+    position.setXYZ(i,base[offset]*width,y,base[offset+2]*front)
+    const nx=normals[offset]/width,ny=normals[offset+1],nz=normals[offset+2]/front
+    const magnitude=Math.hypot(nx,ny,nz)||1
+    normal.setXYZ(i,nx/magnitude,ny/magnitude,nz/magnitude)
+   }
+   position.needsUpdate=true;normal.needsUpdate=true
+   mesh.geometry.computeBoundingSphere()
+  }
+  neck.scale.set(.82+.18*shoulders,1,.86+.14*depth)
+  pelvis.scale.set(waist,1,1+(waist-1)*.75)
+  for(let i=0;i<2;i++){
+   const side=i===0?-1:1
+   arms[i].position.x=side*.208*shoulders
+   arms[i].scale.set(arm,1,.25+arm*.75)
+   legs[i].position.x=side*.096*hips
+   legs[i].scale.set(leg,1,1)
+   trouserCuffs[i].scale.z=.36+leg*.64
+  }
+  return true
+ }
+ setLook()
+ return {group,body,head,arms,forearms,legs,shins,feet,hands,fingers,face,setLook}
 }

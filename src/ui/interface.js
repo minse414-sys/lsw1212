@@ -23,7 +23,7 @@ export function createUI(root,actions){
    button('continue','<span>이어하기</span><span>↗</span>',p.hasGame?'class="primary"':'disabled')+
    button('new','<span>새 게임</span><span>↗</span>',p.hasGame?'':'class="primary"')+
    button('stages','스테이지 선택')+button('shop','업그레이드 상점')+button('records','영업 기록')+button('achievements','업적')+button('settings','설정')+button('help','게임 설명')+
-   '</div><p class="disclaimer">가상의 창원 용마소방서입니다. 카드 혜택과 발급 조건은 게임 속 가상 설정이며 실제 금융상품 안내가 아닙니다.</p></main><aside class="station-tag"><i></i><span>창원 용마소방서<small>YONGMA FIRE STATION</small></span></aside>'
+   '</div><p><a href="?face-preview">캐릭터 미리보기</a></p><p class="disclaimer">가상의 창원 용마소방서입니다. 카드 혜택과 발급 조건은 게임 속 가상 설정이며 실제 금융상품 안내가 아닙니다.</p></main><aside class="station-tag"><i></i><span>창원 용마소방서<small>YONGMA FIRE STATION</small></span></aside>'
  }
  function modal(title,body,footer='',wide=false){
   overlay.hidden=false;overlay.className='screen-shade'
